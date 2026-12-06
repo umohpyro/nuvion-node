@@ -75,6 +75,7 @@ These come from the [Nuvion docs](https://docs.nuvion.co) and from testing again
 | `nuvion-php` | PHP |
 | `nuvion-go` | Go |
 | `nuvion-rust` | Rust |
+| `nuvion-python` | Python |
 
 Also: the [corridor tester](https://corridors.umoh.name.ng), which runs each rail in the sandbox and shows every request and response, and the [Nuvion documentation](https://docs.nuvion.co).
 

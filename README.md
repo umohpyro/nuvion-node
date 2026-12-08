@@ -181,7 +181,7 @@ NUVION_API_KEY=<sandbox key> npm run smoke  # every call against the sandbox
 NUVION_API_KEY=<sandbox key> npm run readme # type checks and runs the examples in this README
 ```
 
-The smoke script sends small sandbox transfers, creates an account, counterparties and payment details, and registers a webhook that it deletes at the end. `--entities` also creates and updates two child entities. To receive the deliveries, point a public HTTPS URL at port 8787 (for example `cloudflared tunnel --url http://localhost:8787`) and set `SMOKE_WEBHOOK_URL`; with `--write-fixtures` it saves them for the webhook tests. See [CHANGELOG.md](CHANGELOG.md) for changes.
+The smoke script sends small sandbox transfers, creates an account, counterparties and payment details, and registers a webhook that it deletes at the end. `--entities` also creates and updates two child entities. To receive the deliveries, point a public HTTPS URL at port 8787 (for example `cloudflared tunnel --url http://localhost:8787`) and set `SMOKE_WEBHOOK_URL`; with `--write-fixtures` it saves them for the webhook tests. See [CHANGELOG.md](https://github.com/umohpyro/nuvion-node/blob/main/CHANGELOG.md) for changes.
 
 ## The rules every Nuvion SDK follows
 
@@ -224,4 +224,4 @@ The Better Auth plugin ([better-auth-nuvion](https://www.npmjs.com/package/@umoh
 
 ## Disclaimer
 
-This is an independent project and not an official Nuvion product. Versions before 1.0 may change. Try it in the sandbox before you use it with production money. It is released under the [MIT licence](LICENSE).
+This is an independent project and not an official Nuvion product. Versions before 1.0 may change. Try it in the sandbox before you use it with production money. It is released under the [MIT licence](https://github.com/umohpyro/nuvion-node/blob/main/LICENSE).

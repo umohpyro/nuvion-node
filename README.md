@@ -214,8 +214,8 @@ The Better Auth plugin ([better-auth-nuvion](https://www.npmjs.com/package/@umoh
 - [x] First release endpoints, each checked against the sandbox (Interac still to run)
 - [x] Webhook verification, with tests built from real signed events
 - [x] README examples that run, and a changelog
-- [ ] Publish version 0.1.0
+- [x] Publish version 0.1.0
 
 ## Disclaimer
 
-This is an independent project and not an official Nuvion product. Do not use it with production money until a release says it is ready. The licence will be added with the first published release.
+This is an independent project and not an official Nuvion product. Versions before 1.0 may change. Try it in the sandbox before you use it with production money. It is released under the [MIT licence](LICENSE).

@@ -99,6 +99,8 @@ test("an amount that is not an integer is refused before sending", async () => {
   for (const amount of [10.5, "1000", Number.NaN, 2 ** 60])
     await assert.rejects(client(f).transfers.create({ amount, account_id: "a" }), /integer in the smallest currency unit/);
   await assert.rejects(client(f).fxQuotes.create({ from_currency: "GBP", to_currency: "EUR", amount_from: 12.34 }), /amount_from/);
+  await assert.rejects(client(f).transfers.create({ amount: 100, meta: { fee: { amount: 1.5 } } }), /meta\.fee\.amount must be an integer/);
+  await assert.rejects(client(f).transfers.create({ amount: 100, splits: [{ amount: 1 }, { amount: "2" }] }), /splits\[1\]\.amount/);
   assert.equal(f.calls.length, 0);
 });
 

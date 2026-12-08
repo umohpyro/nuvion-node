@@ -1,5 +1,5 @@
 {
-  "note": "Real sandbox deliveries, as received, to a webhook that was then deleted.",
+  "note": "Real sandbox deliveries, as received, to a webhook that was then deleted. The secret below belonged to that sandbox webhook only and no longer verifies anything Nuvion sends; it is kept so the tests can check real signatures.",
   "secret": "nv_wsk_61628d6e56c5e4ff86fda19709c69a00f223e80153ed2ece570ed57f89665093",
   "deliveries": [
     {

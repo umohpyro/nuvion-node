@@ -197,10 +197,13 @@ function toError(status: number, json: any, requestId: string | undefined): Nuvi
  * Amounts are integers in the smallest currency unit. A float would be rounded somewhere along the way, so it is
  * refused before anything is sent.
  */
-function assertIntegerAmounts(body: object): void {
-  for (const [k, v] of Object.entries(body)) {
-    if (k.includes("amount") && v !== undefined && v !== null && !Number.isSafeInteger(v))
-      throw new TypeError(`${k} must be an integer in the smallest currency unit (10000 is 100.00), not ${JSON.stringify(v)}.`);
+function assertIntegerAmounts(value: unknown, path = ""): void {
+  if (value === null || typeof value !== "object") return;
+  for (const [k, v] of Object.entries(value)) {
+    const at = Array.isArray(value) ? `${path}[${k}]` : path ? `${path}.${k}` : k;
+    if (v !== null && typeof v === "object") assertIntegerAmounts(v, at);
+    else if (k.includes("amount") && v !== undefined && v !== null && !Number.isSafeInteger(v))
+      throw new TypeError(`${at} must be an integer in the smallest currency unit (10000 is 100.00), not ${JSON.stringify(v)}.`);
   }
 }
 

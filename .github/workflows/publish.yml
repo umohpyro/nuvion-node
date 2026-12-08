@@ -1,0 +1,39 @@
+# Publishes to npm with trusted publishing (OIDC): no npm token is stored anywhere.
+# One-time setup on npm: trust GitHub Actions, owner umohpyro, repository nuvion-node, workflow publish.yml.
+# Then push a tag that matches the version:  git tag v0.1.0 && git push origin v0.1.0
+# npm adds a provenance statement by itself once the repository is public.
+# Run it by hand with "dry run" on to check the package without publishing.
+name: publish
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (do not publish)"
+        type: boolean
+        default: true
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm test
+      - name: The tag must match the package version
+        if: github.ref_type == 'tag'
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          [ "${GITHUB_REF_NAME}" = "v$v" ] || { echo "tag ${GITHUB_REF_NAME} does not match version $v"; exit 1; }
+      - name: Publish
+        run: |
+          flags=""
+          [ "${{ inputs.dry_run }}" = "true" ] && flags="--dry-run"
+          npm publish $flags

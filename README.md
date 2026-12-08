@@ -1,56 +1,181 @@
 # Nuvion for Node.js and TypeScript
 
-> **Status: not built yet.** This repository holds the plan and the rules. There is no installable package. It is an **unofficial** project and is not endorsed by Nuvion.
+> **Status: 0.1.0, built and not yet published to npm.** Every call below is unit tested and has been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion.
 
 Typed Node.js and TypeScript client for the Nuvion API. It covers the same API as the other Nuvion SDKs, with the conventions of TypeScript developers.
 
 ## Package
 
-- **Name:** `@umohpyro/nuvion` on npm (free today)
-- **Runtime:** Node.js 20 or later, plus Bun, Deno and edge runtimes. Built on the platform `fetch`, so it has no runtime dependencies.
+- **Name:** `@umohpyro/nuvion` on npm (not published yet)
+- **Runtime:** Node.js 20 or later. It is built on the platform `fetch` and `node:crypto`, so it has no runtime dependencies. Bun and Deno provide both and should work, but are not tested.
+- **Builds:** ESM and CommonJS, each with type declarations.
 - **Install (once published):** `npm install @umohpyro/nuvion`
 
-## What it will look like
-
-A sketch of the shape, **not working code yet**:
+## Use
 
 ```ts
 import { Nuvion } from "@umohpyro/nuvion";
 
 const nuvion = new Nuvion({
-  apiKey: process.env.NUVION_API_KEY,   // a secret key
-  environment: "sandbox",               // required: "sandbox" or "production"
+  apiKey: process.env.NUVION_API_KEY!, // a secret key; a publishable key is refused before anything is sent
+  environment: "sandbox",              // required: "sandbox" or "production"
 });
+
+const { account } = await nuvion.accounts.get(accountId);
+console.log(account.currency, account.balance.available); // integer, smallest unit: 1050 is 10.50
 
 const quote = await nuvion.fxQuotes.create({
-  account_id, from_currency: "GBP", to_currency: "EUR", amount_from: 1000,
+  account_id: accountId, from_currency: "GBP", to_currency: "EUR", amount_from: 1000,
 });
+console.log(quote.rate, quote.amount_to, new Date(quote.quote.expires_at));
 ```
 
-- Ships ESM and CJS builds with type declarations.
-- Webhook verification uses `node:crypto` and `timingSafeEqual`, and takes the raw body, not parsed JSON.
-- The Better Auth plugin ([better-auth-nuvion](https://www.npmjs.com/package/@umohpyro/better-auth-nuvion)) is a separate, higher level package for Better Auth apps. This SDK is the general client; the plugin could build on it later.
+Each method returns the response's `data`. A list returns one page, with the records under `data` and the cursors under `meta.pagination`; `all()` walks every page:
 
-## What it will cover
+```ts
+// Inflows of the last 7 days, newest first, fetched page by page as the loop asks for them.
+const since = Date.now() - 7 * 86_400_000;
+for await (const inflow of nuvion.transfers.all({ type: "inflow", limit: 100 })) {
+  if (inflow.created < since) break;
+  console.log(inflow.id, inflow.amount, inflow.currency, inflow.status);
+}
+```
 
-**First release** (the calls the corridor tester and the example apps already make against the sandbox, plus a few more from the reference):
+### Sending money
 
-| Area | Endpoints |
+A transfer is sent once and never retried by the SDK. Its `unique_reference` is the only protection against paying twice: save it before you send, and if the answer is lost, look the transfer up by that reference before sending again.
+
+```ts
+import { NuvionApiError, NuvionConnectionError } from "@umohpyro/nuvion";
+
+const reference = `refund-${orderId}`; // saved with the order before sending
+
+try {
+  const transfer = await nuvion.transfers.create({
+    account_id: accountId,
+    counterparty_id: counterpartyId,
+    payment_detail_id: paymentDetailId,
+    amount: 250,                    // 2.50 GBP; a float is refused before sending
+    currency: "GBP",
+    payment_type: "bank-transfer",  // or "momo-transfer", "stablecoin-transfer", "book-transfer"
+    narration: `Refund for order ${orderId}`,
+    unique_reference: reference,
+  });
+  console.log(transfer.id, transfer.status);
+} catch (e) {
+  const unknown = e instanceof NuvionConnectionError || (e instanceof NuvionApiError && e.isOutcomeUnknown);
+  if (!unknown && !(e instanceof NuvionApiError && e.isDuplicate)) throw e;
+  // Nuvion may have the transfer already: read it rather than sending a second one.
+  const { data } = await nuvion.transfers.list({ unique_reference: reference, limit: 1 });
+  console.log(data[0]?.status ?? "not created: safe to send again with the same reference");
+}
+```
+
+### Collecting money
+
+```ts
+const session = await nuvion.fundingSessions.create({
+  account_id: accountId,
+  amount: 2500,                       // 25.00 GBP
+  currency: "GBP",
+  country_code: "GB",
+  funding_type: "open-banking",
+  redirect_url: "https://shop.example/paid",
+  unique_reference: `order-${orderId}`,
+  narration: `Order ${orderId}`,
+});
+console.log(session.checkout_url);    // send the customer here
+
+// Later, read it back rather than trusting the redirect.
+const { status } = await nuvion.fundingSessions.get(session.id); // awaiting_user, settled, failed, expired, ...
+console.log(status);
+```
+
+### Child entities
+
+Pass `entity_id` to act for a direct child entity. The SDK sends it where Nuvion reads it: in the query for reads, in the body for writes (including a webhook `delete`).
+
+```ts
+const page = await nuvion.transfers.list({ entity_id: childEntityId, limit: 10 });
+console.log(page.data.length, page.meta.pagination.has_next);
+```
+
+### Errors
+
+An API error is a `NuvionApiError` with `status`, Nuvion's `type` (such as `error_transfer_insufficient_funds`), a `message` that names the fields Nuvion objected to, the raw `validations`, and the `requestId` from `x-request-id` to quote to Nuvion support. `isDuplicate` is a 409; `isOutcomeUnknown` is a 408, 429 or 5xx, after which Nuvion may or may not have acted. A request that got no answer at all (a network failure or a timeout) is a `NuvionConnectionError`. All of them extend `NuvionError`.
+
+Reads (GET) are retried twice on a network failure, 408, 429 or 5xx, with backoff and jitter, honouring `Retry-After`. Writes are sent once. Change this with `maxReadRetries`, `retryDelay` (ms) and `timeout` (ms, default 30000). `apiVersion` pins an `X-API-Version`; without it Nuvion uses its latest. `fetch` swaps the HTTP client. `nuvion.request(method, path, { query, body })` reaches an endpoint this release does not wrap, with the same auth, errors and retry rules.
+
+### Webhooks
+
+Verify a delivery over the raw body, exactly as received, with the whole secret including `nv_wsk_`. Never verify parsed and re-encoded JSON: Nuvion signs the bytes it sent.
+
+```ts
+import { verifyWebhook, SignatureVerificationError } from "@umohpyro/nuvion";
+
+// A Next.js route handler, or any handler that gives you a Fetch Request.
+export async function POST(request: Request) {
+  const raw = await request.text(); // the raw body, before any JSON parsing
+  let event;
+  try {
+    event = verifyWebhook(raw, request.headers, process.env.NUVION_WEBHOOK_SECRET!);
+  } catch (e) {
+    if (e instanceof SignatureVerificationError) return new Response("bad signature", { status: 400 });
+    throw e;
+  }
+  // Deliveries can repeat: skip an x-nuvion-event-id you have already handled.
+  // A signature proves who sent the event, not that it is current: act on Nuvion's own record.
+  const record = await nuvion.retrieveEventRecord(event);
+  console.log(event.event, record);
+  return new Response("ok");
+}
+```
+
+With Express, read the body with `express.raw({ type: "application/json" })` and pass `req.body` (a Buffer) and `req.headers`. Timestamps older or newer than 300 seconds are rejected; change it with `{ tolerance: seconds }`, or `{ tolerance: null }` to skip the check. `verifySignature(rawBody, timestamp, signature, secret)` is the signature check alone, in constant time.
+
+`retrieveEventRecord` fetches the transfer for `inflows.*` and `outflows.*`, the session for `funding_sessions.*`, and the account, account details or entity for theirs.
+
+## What it covers
+
+| Area | Methods |
 |---|---|
-| Accounts | create, get, list, update, statements |
-| Account details | create, list, get |
-| Counterparties | create, get, list, update |
-| Payment details | create, get, update |
-| FX quotes | create, get |
-| Transfers | create (bank, mobile money, stablecoin, book), get, list |
-| Funding sessions | create, get, list, update |
-| Entities | get, list, create and update (individual and business) |
-| Bank codes | get by country |
-| Webhooks | create, list, get, update, delete, logs, signature verification |
+| Accounts | `create`, `get`, `list`, `all`, `update`, `statements` |
+| Account details | `create`, `get`, `list` |
+| Counterparties | `create`, `get`, `list`, `all`, `update` |
+| Payment details | `create`, `get`, `update` |
+| FX quotes | `create`, `get` |
+| Transfers | `create` (bank, mobile money, stablecoin, book), `get`, `list`, `all` |
+| Funding sessions | `create`, `get`, `list`, `all`, `update` (Interac) |
+| Entities | `get`, `list`, `all`, `createIndividual`, `updateIndividual`, `createBusiness`, `updateBusiness` |
+| Bank codes | `get(country)` |
+| Webhooks | `create`, `get`, `list`, `all`, `update`, `delete`, `logs`, `allLogs`, and `verifyWebhook`, `verifySignature`, `retrieveEventRecord` |
 
-Entity updates and the Interac funding session update are documented but have not been exercised in the sandbox, so they ship as untested until they are.
+Notes from the sandbox:
+
+- `accounts.get` and `accountDetails.get` wrap the record: `{ account, entity, ... }` and `{ account_detail, entity, account }`. `accounts.create` answers `{ account }` and `accountDetails.create` answers `{ account_details }`.
+- `accounts.update` answers with the account as it was before the change; `get` it to read the new values.
+- A statement pages under `data.pagination`, not `data.meta.pagination`: pass `pagination.next_cursor` as `cursor` for the next page.
+- The account details list sends no `next_cursor`, so it has no `all()`. Ask for up to 100 with `limit`, or filter by `account_id`.
+- Creating a counterparty is not deduplicated by Nuvion, so it is sent once, like every write.
 
 **Later:** cards, payment intents and refunds, capital, business categories.
+
+### Not yet tested
+
+- **Interac funding sessions.** `fundingSessions.create` has been run with open banking only, and `fundingSessions.update` has only been shown to reach Nuvion (an open banking session is refused with a 422, as documented). Mobile money and crypto sessions use the same call, as the Better Auth plugin does, but were not run here.
+- **Production.** Everything was run against the sandbox. Production uses the same calls on `https://api.nuvion.co`.
+- **Bun, Deno and edge runtimes.**
+
+## Develop
+
+```sh
+npm install
+npm test                                   # builds, then runs the unit tests
+NUVION_API_KEY=<sandbox key> npm run smoke  # every call against the sandbox
+NUVION_API_KEY=<sandbox key> npm run readme # type checks and runs the examples in this README
+```
+
+The smoke script sends small sandbox transfers, creates an account, counterparties and payment details, and registers a webhook that it deletes at the end. `--entities` also creates and updates two child entities. To receive the deliveries, point a public HTTPS URL at port 8787 (for example `cloudflared tunnel --url http://localhost:8787`) and set `SMOKE_WEBHOOK_URL`; with `--write-fixtures` it saves them for the webhook tests. See [CHANGELOG.md](CHANGELOG.md) for changes.
 
 ## The rules every Nuvion SDK follows
 
@@ -68,6 +193,8 @@ These come from the [Nuvion docs](https://docs.nuvion.co) and from testing again
 10. **Nothing secret in logs.** Keys, webhook secrets and card numbers are never logged or put in error messages.
 11. **Everything is tested against the sandbox**, and every example in the README is run.
 
+In this SDK, rule 6 is applied to every write: the SDK retries only reads, including reads answered with a rate limit. The key is held in a private field, so it does not show in `console.log`, `util.inspect` or `JSON.stringify`, and a key or API version with spaces or line breaks is refused so neither can add a header. Requests do not follow redirects.
+
 ## Other Nuvion SDKs and tools
 
 | Repository | Language |
@@ -79,14 +206,16 @@ These come from the [Nuvion docs](https://docs.nuvion.co) and from testing again
 
 Also: the [corridor tester](https://corridors.umoh.name.ng), which runs each rail in the sandbox and shows every request and response, and the [Nuvion documentation](https://docs.nuvion.co).
 
+The Better Auth plugin ([better-auth-nuvion](https://www.npmjs.com/package/@umohpyro/better-auth-nuvion)) is a separate, higher level package for Better Auth apps. This SDK is the general client; the plugin could build on it later.
+
 ## Plan
 
-- [ ] Write the typed client core: auth, environments, errors, request IDs, pagination, retries for reads
-- [ ] First release endpoints, each checked against the sandbox
-- [ ] Webhook verification, with tests built from real signed events
-- [ ] README examples that run, and a changelog
+- [x] Write the typed client core: auth, environments, errors, request IDs, pagination, retries for reads
+- [x] First release endpoints, each checked against the sandbox (Interac still to run)
+- [x] Webhook verification, with tests built from real signed events
+- [x] README examples that run, and a changelog
 - [ ] Publish version 0.1.0
 
 ## Disclaimer
 
-This is an independent project and not an official Nuvion product. Do not use it with production money until a release says it is ready. The licence will be added with the first release.
+This is an independent project and not an official Nuvion product. Do not use it with production money until a release says it is ready. The licence will be added with the first published release.

@@ -1,6 +1,6 @@
 {
   "name": "@umohpyro/nuvion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Unofficial typed Node.js and TypeScript client for the Nuvion API",
   "keywords": [
     "nuvion",

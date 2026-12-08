@@ -64,6 +64,14 @@ export class Nuvion extends NuvionClient {
 }
 
 export { NuvionClient, HOSTS, VERSION, type Environment, type NuvionOptions, type RequestOptions } from "./client.js";
-export { NuvionError, NuvionApiError, NuvionConnectionError, SignatureVerificationError, type Validation } from "./errors.js";
+export {
+  NuvionError,
+  NuvionApiError,
+  NuvionConnectionError,
+  SignatureVerificationError,
+  TransferOutcomeUnknownError,
+  TransferReferenceConflictError,
+  type Validation,
+} from "./errors.js";
 export { verifyWebhook, verifySignature, DEFAULT_TOLERANCE_SECONDS, type HeaderSource, type VerifyOptions } from "./webhook.js";
 export type * from "./types.js";

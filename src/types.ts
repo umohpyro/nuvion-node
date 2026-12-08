@@ -1,0 +1,316 @@
+/**
+ * Types for the records and parameters this release covers. Records list the fields the SDK and its callers rely on;
+ * Nuvion sends more, which stay readable through the index signature.
+ */
+
+/** Any other field Nuvion sends or accepts. */
+type More = { [key: string]: unknown };
+
+/** Pass `entity_id` to act for a direct child entity: in the query for reads, in the body for writes. */
+export interface EntityScoped {
+  entity_id?: string;
+}
+
+export interface ListParams extends EntityScoped {
+  /** 1 to 100. Default 20. */
+  limit?: number;
+  cursor?: string;
+  [filter: string]: string | number | boolean | undefined;
+}
+
+export interface Pagination {
+  has_next: boolean;
+  has_previous: boolean;
+  limit: number;
+  next_cursor?: string | null;
+  previous_cursor?: string | null;
+  [key: string]: unknown;
+}
+
+/** A list call's `data`: records under `data`, cursors under `meta.pagination`. */
+export interface Page<T> {
+  data: T[];
+  meta: { pagination: Pagination; [key: string]: unknown };
+}
+
+export interface Balance {
+  /** Smallest currency unit. */
+  available: number;
+  current: number;
+  [key: string]: unknown;
+}
+
+export interface Account extends More {
+  id: string;
+  entity_id: string;
+  type: string;
+  currency: string;
+  display_name?: string;
+  nuvion_ban?: string;
+  balance: Balance;
+  created: number;
+  updated: number;
+}
+
+/** `GET /accounts/{id}`: the account, with its entity and account details. */
+export interface AccountWithSummary extends More {
+  account: Account;
+  entity?: { id: string; name: string; type: string; [key: string]: unknown };
+  account_details?: AccountDetails[];
+}
+
+export interface AccountCreateParams extends EntityScoped, More {
+  type: string;
+  /** Uppercase, such as `"USD"`. */
+  currency: string;
+  display_name?: string;
+}
+
+export interface AccountUpdateParams extends EntityScoped, More {
+  display_name?: string;
+  meta?: Record<string, unknown>;
+  config?: { is_overdraftable?: boolean; overdraft_limit?: number };
+  status?: "active" | "inactive";
+}
+
+export interface StatementParams extends EntityScoped {
+  year?: number;
+  month?: number;
+  /** `YYYY-MM-DD` or ISO 8601, in the same calendar month as `end_date`. */
+  start_date?: string;
+  end_date?: string;
+  limit?: number;
+  /** `data.pagination.next_cursor` from the previous statement page. */
+  cursor?: string;
+  include_pending?: boolean;
+}
+
+export interface Statement extends More {
+  account_id: string;
+  account_currency: string;
+  period: { start_date: string; end_date: string };
+  balances: Record<string, number>;
+  transactions: Array<Record<string, unknown>>;
+  /** Statements page under `data.pagination`, not `data.meta.pagination`. */
+  pagination: Pagination;
+}
+
+export interface AccountDetails extends More {
+  id: string;
+  account_id: string;
+  entity_id: string;
+  status: string;
+  currency: string;
+  account_number?: string;
+  beneficiary_name?: string;
+}
+
+export interface AccountDetailsCreateParams extends EntityScoped, More {
+  account_id: string;
+  /** For a stablecoin account. */
+  asset_type?: string;
+  chain?: string;
+}
+
+export interface Counterparty extends More {
+  id: string;
+  entity_id: string;
+  type: "individual" | "business";
+  nickname?: string;
+  status: string;
+  profile: Record<string, unknown>;
+}
+
+export interface Address {
+  line1: string;
+  city: string;
+  country: string;
+  state_or_province?: string;
+  postal_code?: string;
+  [key: string]: unknown;
+}
+
+export type CounterpartyCreateParams = EntityScoped &
+  More & {
+    nickname?: string;
+    meta?: Record<string, unknown>;
+  } & (
+    | {
+        type: "individual";
+        profile: { first_name: string; last_name: string; relationship: string; email: string; address: Address; [key: string]: unknown };
+      }
+    | {
+        type: "business";
+        profile: { legal_name: string; relationship: string; email: string; registered_address: Address; [key: string]: unknown };
+      }
+  );
+
+export interface CounterpartyUpdateParams extends EntityScoped, More {
+  nickname?: string;
+  profile?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+}
+
+export interface PaymentDetail extends More {
+  id: string;
+  payment_method: string;
+  currency: string;
+  counterparty_id: string;
+  account_holder_name: string;
+}
+
+export interface PaymentDetailCreateParams extends EntityScoped, More {
+  /** `bank-transfer`, `momo-transfer`, `stablecoin-transfer` or `book-transfer`. */
+  payment_method: string;
+  currency: string;
+  account_holder_name: string;
+  counterparty_id: string;
+  country?: string;
+  scheme?: string;
+  account_number?: string;
+  sort_code?: string;
+  iban?: string;
+  bank_code?: string;
+  phone_number?: string;
+  wallet_address?: string;
+  blockchain_network?: string;
+}
+
+export interface FxQuote extends More {
+  id: string;
+  from: string;
+  to: string;
+  amount_from: number;
+  amount_to: number;
+  rate: number;
+  quote: { status: string; expires_at: number; valid_for: number; used_at: number | null; used_in_payment_id: string | null };
+}
+
+export interface FxQuoteCreateParams extends EntityScoped {
+  from_currency: string;
+  to_currency: string;
+  /** Send one of `amount_from` or `amount_to`, in the smallest unit. */
+  amount_from?: number;
+  amount_to?: number;
+  account_id?: string;
+}
+
+export type PaymentType = "bank-transfer" | "momo-transfer" | "stablecoin-transfer" | "book-transfer";
+
+export interface Transfer extends More {
+  id: string;
+  amount: number;
+  currency: string;
+  unique_reference: string;
+  account_id: string;
+  entity_id: string;
+  /** Such as `new`, `pending`, `successful`, `failed`. */
+  status: string;
+  status_reason?: string;
+  type: "inflow" | "outflow" | string;
+  payment_type: string;
+  narration?: string;
+  /** Unix milliseconds. */
+  created: number;
+  updated: number;
+}
+
+export interface TransferCreateParams extends EntityScoped, More {
+  account_id: string;
+  counterparty_id: string;
+  payment_detail_id: string;
+  /** Integer, smallest unit. */
+  amount: number;
+  currency: string;
+  payment_type: PaymentType;
+  narration: string;
+  /** At most 100 characters. The only idempotency control: a reused one returns 409. */
+  unique_reference: string;
+  fx_quote_id?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface FundingSession extends More {
+  id: string;
+  /** Such as `pending`, `awaiting_user`, `settled`, `failed`, `expired`, `cancelled`. */
+  status: string;
+  amount: number;
+  currency: string;
+  account_id: string;
+  unique_reference: string;
+  checkout_url?: string;
+  created: number;
+  updated: number;
+}
+
+export interface FundingSessionCreateParams extends EntityScoped, More {
+  account_id: string;
+  /** Integer, smallest unit. */
+  amount: number;
+  unique_reference: string;
+  /** `open-banking`, `momo`, `interac` or `crypto`. */
+  funding_type?: string;
+  currency?: string;
+  country_code?: string;
+  /** HTTPS; required for open banking and crypto. */
+  redirect_url?: string;
+  narration?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface Entity extends More {
+  id: string;
+  type: "individual" | "business";
+  name: string;
+  status: string;
+  parent_entity?: string;
+}
+
+/** `GET /entities/{id}`: the entity, with its person or business record, addresses and documents. */
+export interface EntityWithProfile extends More {
+  entity: Entity;
+}
+
+export interface Webhook extends More {
+  id: string;
+  entity_id: string;
+  url: string;
+  status: string;
+  enabled_events: Record<string, unknown>;
+  /** Only in the answer to `create` (or a `rotate_secret` update). Store it: Nuvion never shows it again. */
+  secret?: string;
+}
+
+export interface WebhookCreateParams extends EntityScoped, More {
+  /** HTTPS. */
+  url: string;
+  /** Required by Nuvion, in seconds. */
+  expires_in: number;
+  /** `{ all: true }`, or groups such as `{ inflows: { completed: true } }`. */
+  enabled_events: Record<string, unknown>;
+  description?: string;
+}
+
+export interface WebhookLog extends More {
+  id: string;
+  event_id: string;
+  entity_webhook_id: string;
+  url: string;
+  request: { headers: Record<string, string>; body: unknown };
+  response: { data: string; status: number };
+}
+
+export interface BankCode {
+  bank_name: string;
+  bank_code?: string;
+  swift_bic?: string | null;
+  bank_institution_number?: string;
+  [key: string]: unknown;
+}
+
+/** A verified webhook body. */
+export interface WebhookEvent<D = Record<string, any>> {
+  /** `<group>.<name>`, such as `inflows.completed`. */
+  event: string;
+  data: D;
+}

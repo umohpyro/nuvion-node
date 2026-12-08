@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import { inspect } from "node:util";
+import { Nuvion, NuvionApiError, NuvionConnectionError } from "../dist/esm/index.js";
+
+const KEY = "nv_live_sk_TESTKEY123";
+
+/** A fetch that answers from a list, and records what it was sent. */
+function fake(...answers) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url: new URL(url), method: init.method, headers: init.headers, body: init.body && JSON.parse(init.body) });
+    const a = answers.length > 1 ? answers.shift() : answers[0];
+    if (a instanceof Error) throw a;
+    const { status = 200, body = { status: "success", message: "ok", data: {} }, headers = {} } = a ?? {};
+    return new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "x-request-id": "req_1", ...headers } });
+  };
+  return { fetch, calls };
+}
+const client = (f, more = {}) => new Nuvion({ apiKey: KEY, environment: "sandbox", fetch: f.fetch, retryDelay: 0, ...more });
+const ok = (data) => ({ body: { status: "success", message: "ok", data } });
+
+test("the key and the environment are required, with no default", () => {
+  assert.throws(() => new Nuvion({ environment: "sandbox" }), /apiKey is required/);
+  assert.throws(() => new Nuvion({ apiKey: KEY }), /environment is required/);
+  assert.throws(() => new Nuvion({ apiKey: KEY, environment: "staging" }), /environment is required/);
+  assert.throws(() => new Nuvion({ apiKey: KEY, environment: "toString" }), /environment is required/);
+});
+
+test("a publishable key is refused before anything is sent, and the message holds no key", () => {
+  const f = fake();
+  assert.throws(() => new Nuvion({ apiKey: "nv_live_pk_SECRETPART", environment: "sandbox", fetch: f.fetch }), (e) => {
+    assert.match(e.message, /publishable key/);
+    assert.ok(!e.message.includes("SECRETPART"));
+    return true;
+  });
+  assert.equal(f.calls.length, 0);
+});
+
+test("a key with spaces or line breaks is refused", () => {
+  assert.throws(() => new Nuvion({ apiKey: "nv_live_abc\r\nX-Evil: 1", environment: "sandbox" }), /spaces or line breaks/);
+  assert.throws(() => new Nuvion({ apiKey: KEY, environment: "sandbox", apiVersion: "2026 02" }), /apiVersion/);
+});
+
+test("the key never shows in inspect, console.log or JSON", () => {
+  const n = client(fake());
+  assert.ok(!inspect(n, { depth: 5 }).includes("TESTKEY"));
+  assert.equal(JSON.stringify(n), '{"environment":"sandbox"}');
+});
+
+test("each environment has its own host", async () => {
+  const f = fake(ok({ data: [], meta: { pagination: { has_next: false } } }));
+  await client(f).accounts.list();
+  await client(f, { environment: "production" }).accounts.list();
+  assert.equal(f.calls[0].url.origin, "https://api.nuvion.dev");
+  assert.equal(f.calls[1].url.origin, "https://api.nuvion.co");
+});
+
+test("a read sends the key, the version and entity_id in the query, and returns data", async () => {
+  const f = fake(ok({ id: "tr_1", amount: 100 }));
+  const t = await client(f, { apiVersion: "2026-02-06" }).transfers.get("tr/1?x", { entity_id: "ent_child" });
+  assert.deepEqual(t, { id: "tr_1", amount: 100 });
+  const c = f.calls[0];
+  assert.equal(c.method, "GET");
+  assert.equal(c.url.pathname, "/transfers/tr%2F1%3Fx");
+  assert.equal(c.url.searchParams.get("entity_id"), "ent_child");
+  assert.equal(c.headers.Authorization, `Bearer ${KEY}`);
+  assert.equal(c.headers["X-API-Version"], "2026-02-06");
+  assert.match(c.headers["User-Agent"], /^nuvion-node\/0\.1\.0$/);
+  assert.equal(c.body, undefined);
+});
+
+test("a write sends entity_id in the JSON body, and drops undefined query values", async () => {
+  const f = fake(ok({ id: "pd_1" }));
+  await client(f).paymentDetails.create({ payment_method: "bank-transfer", currency: "GBP", account_holder_name: "J", counterparty_id: "cp", entity_id: "ent_child" });
+  assert.equal(f.calls[0].body.entity_id, "ent_child");
+  assert.equal(f.calls[0].headers["Content-Type"], "application/json");
+  await client(f).transfers.list({ type: "inflow", cursor: undefined, limit: null });
+  assert.equal(f.calls[1].url.search, "?type=inflow");
+});
+
+test("a webhook delete puts entity_id in the body", async () => {
+  const f = fake(ok({}));
+  await client(f).webhooks.delete("wh_1", { entity_id: "ent_child" });
+  await client(f).webhooks.delete("wh_2");
+  assert.deepEqual(f.calls[0].body, { entity_id: "ent_child" });
+  assert.equal(f.calls[0].url.search, "");
+  assert.equal(f.calls[1].body, undefined);
+});
+
+test("an empty id is refused", () => {
+  assert.throws(() => client(fake()).transfers.get(""), /id is required/);
+});
+
+test("an amount that is not an integer is refused before sending", async () => {
+  const f = fake();
+  for (const amount of [10.5, "1000", Number.NaN, 2 ** 60])
+    await assert.rejects(client(f).transfers.create({ amount, account_id: "a" }), /integer in the smallest currency unit/);
+  await assert.rejects(client(f).fxQuotes.create({ from_currency: "GBP", to_currency: "EUR", amount_from: 12.34 }), /amount_from/);
+  assert.equal(f.calls.length, 0);
+});
+
+test("an API error keeps status, type, message, validations and the request id", async () => {
+  const body = {
+    status: "error",
+    message: "Validation failed for one or more fields",
+    type: "error_validation_error",
+    validations: [{ to_currency: { type: "error_validation_required_field_missing", message: "The 'to_currency' field is required." } }],
+  };
+  const f = fake({ status: 422, body, headers: { "x-request-id": "req_422" } });
+  const e = await client(f).fxQuotes.create({ from_currency: "GBP" }).catch((x) => x);
+  assert.ok(e instanceof NuvionApiError);
+  assert.equal(e.status, 422);
+  assert.equal(e.type, "error_validation_error");
+  assert.equal(e.requestId, "req_422");
+  assert.deepEqual(e.validations, body.validations);
+  assert.equal(e.message, "Validation failed for one or more fields (to_currency: The 'to_currency' field is required.)");
+  assert.equal(e.isDuplicate, false);
+  assert.equal(e.isOutcomeUnknown, false);
+});
+
+test("a 409 is a duplicate; a body that is not JSON still gives an error", async () => {
+  const dup = await client(fake({ status: 409, body: { type: "error_duplicate_resource", message: "dup" } })).transfers.create({}).catch((x) => x);
+  assert.equal(dup.isDuplicate, true);
+  const html = await client(fake({ status: 502, body: "<html>bad gateway</html>" }), { maxReadRetries: 0 }).accounts.list().catch((x) => x);
+  assert.equal(html.status, 502);
+  assert.equal(html.message, "Nuvion returned HTTP 502.");
+  assert.equal(html.isOutcomeUnknown, true);
+  const notJson = await client(fake({ status: 200, body: "OK" })).accounts.list().catch((x) => x);
+  assert.match(notJson.message, /not JSON/);
+});
+
+test("a read is retried on 5xx, 429 (honouring Retry-After) and network failures", async () => {
+  const page = ok({ data: [{ id: "a" }], meta: { pagination: { has_next: false } } });
+  const f = fake({ status: 503 }, { status: 429, headers: { "retry-after": "0" } }, new TypeError("fetch failed"), page);
+  const r = await client(f, { maxReadRetries: 3 }).accounts.list();
+  assert.equal(r.data[0].id, "a");
+  assert.equal(f.calls.length, 4);
+});
+
+test("a read gives up after maxReadRetries", async () => {
+  const f = fake({ status: 500 });
+  const e = await client(f, { maxReadRetries: 1 }).transfers.get("t").catch((x) => x);
+  assert.equal(e.status, 500);
+  assert.equal(f.calls.length, 2);
+});
+
+test("money never moves twice: transfer and funding session creates are sent once", async () => {
+  for (const send of [(n) => n.transfers.create({ amount: 100 }), (n) => n.fundingSessions.create({ amount: 100 })]) {
+    const f5 = fake({ status: 503 });
+    assert.equal((await send(client(f5)).catch((x) => x)).status, 503);
+    assert.equal(f5.calls.length, 1);
+
+    const f429 = fake({ status: 429, headers: { "retry-after": "0" } });
+    assert.equal((await send(client(f429)).catch((x) => x)).isOutcomeUnknown, true);
+    assert.equal(f429.calls.length, 1);
+
+    const net = fake(new TypeError("fetch failed"));
+    const e = await send(client(net)).catch((x) => x);
+    assert.ok(e instanceof NuvionConnectionError);
+    assert.match(e.message, /look the record up before sending it again/);
+    assert.equal(net.calls.length, 1);
+  }
+});
+
+test("other writes are sent once too", async () => {
+  const f = fake({ status: 500 });
+  await client(f).counterparties.create({ type: "business", profile: {} }).catch(() => {});
+  await client(f).webhooks.update("w", {}).catch(() => {});
+  assert.equal(f.calls.length, 2);
+});
+
+test("a timeout is a connection error", async () => {
+  // The timer stands in for the open socket of a real fetch, which keeps the process alive while it waits.
+  const slow = (url, init) =>
+    new Promise((_, reject) => {
+      const keepAlive = setTimeout(() => {}, 5000);
+      init.signal.addEventListener("abort", () => (clearTimeout(keepAlive), reject(init.signal.reason)));
+    });
+  const e = await new Nuvion({ apiKey: KEY, environment: "sandbox", fetch: slow, timeout: 20, maxReadRetries: 0 }).accounts.list().catch((x) => x);
+  assert.ok(e instanceof NuvionConnectionError);
+  assert.match(e.message, /timed out/);
+});
+
+test("all() follows next_cursor while has_next is true", async () => {
+  const page = (ids, next) => ok({ data: ids.map((id) => ({ id })), meta: { pagination: { has_next: Boolean(next), next_cursor: next ?? null } } });
+  const f = fake(page(["a", "b"], "c1"), page(["c"], "c2"), page(["d"]));
+  const seen = [];
+  for await (const t of client(f).transfers.all({ limit: 2, type: "inflow" })) seen.push(t.id);
+  assert.deepEqual(seen, ["a", "b", "c", "d"]);
+  assert.deepEqual(f.calls.map((c) => c.url.searchParams.get("cursor")), [null, "c1", "c2"]);
+  assert.ok(f.calls.every((c) => c.url.searchParams.get("type") === "inflow"));
+});
+
+test("all() stops when has_next is true but no cursor came", async () => {
+  const f = fake(ok({ data: [{ id: "a" }], meta: { pagination: { has_next: true } } }));
+  const seen = [];
+  for await (const t of client(f).accounts.all()) seen.push(t.id);
+  assert.deepEqual(seen, ["a"]);
+  assert.equal(f.calls.length, 1);
+});
+
+test("retrieveEventRecord reads the record the event is about", async () => {
+  const { deliveries } = JSON.parse(readFileSync(new URL("./fixtures/webhooks.json", import.meta.url), "utf8"));
+  const f = fake(ok({ id: "x" }));
+  const n = client(f);
+  const outflow = JSON.parse(deliveries.find((d) => d.event === "outflows.completed").body);
+  await n.retrieveEventRecord(outflow);
+  assert.equal(f.calls[0].url.pathname, `/transfers/${outflow.data.id}`);
+  assert.equal(f.calls[0].url.searchParams.get("entity_id"), outflow.data.entity_id);
+  const account = JSON.parse(deliveries.find((d) => d.event === "accounts.created").body);
+  await n.retrieveEventRecord(account);
+  assert.equal(f.calls[1].url.pathname, `/accounts/${account.data.account.id}`);
+  await n.retrieveEventRecord({ event: "funding_sessions.updated", data: { id: "fs_1", funding_session_id: "fs_1" } });
+  assert.equal(f.calls[2].url.pathname, "/funding-sessions/fs_1");
+  assert.throws(() => n.retrieveEventRecord({ event: "inflows.completed", data: { webhook_id: "w" } }), /test event/);
+  assert.throws(() => n.retrieveEventRecord({ event: "cards.created", data: { id: "c" } }), /cannot fetch/);
+});
+
+test("the CommonJS build loads with require()", () => {
+  const cjs = createRequire(import.meta.url)("@umohpyro/nuvion");
+  assert.equal(typeof cjs.Nuvion, "function");
+  assert.equal(typeof cjs.verifyWebhook, "function");
+  assert.throws(() => new cjs.Nuvion({ apiKey: KEY }), /environment is required/);
+});

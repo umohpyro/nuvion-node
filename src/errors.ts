@@ -1,3 +1,5 @@
+import type { Transfer } from "./types.js";
+
 /** Every error this package throws. */
 export class NuvionError extends Error {
   override name = "NuvionError";
@@ -46,4 +48,34 @@ export class NuvionConnectionError extends NuvionError {
 /** A webhook failed verification: missing headers, a wrong signature, or a timestamp outside the window. */
 export class SignatureVerificationError extends NuvionError {
   override name = "SignatureVerificationError";
+}
+
+/**
+ * `transfers.send` could not learn whether the transfer was made: every attempt ended without an answer and the
+ * lookup by `uniqueReference` found nothing. Send again later with the same `unique_reference` (Nuvion refuses a
+ * second transfer with it), never with a new one.
+ */
+export class TransferOutcomeUnknownError extends NuvionError {
+  override name = "TransferOutcomeUnknownError";
+  constructor(
+    readonly uniqueReference: string,
+    options?: { cause?: unknown },
+  ) {
+    super(
+      `Could not confirm the transfer ${uniqueReference}. Send it again later with the same unique_reference, never a new one.`,
+      options,
+    );
+  }
+}
+
+/**
+ * The `unique_reference` given to `transfers.send` already belongs to a transfer with a different account, amount,
+ * currency or payment type. That is a bug in the caller: one reference per payment. The existing transfer is on
+ * `transfer`.
+ */
+export class TransferReferenceConflictError extends NuvionError {
+  override name = "TransferReferenceConflictError";
+  constructor(readonly transfer: Transfer) {
+    super(`The unique_reference ${transfer.unique_reference} is already used by a different transfer.`);
+  }
 }

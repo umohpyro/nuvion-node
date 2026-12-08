@@ -1,7 +1,7 @@
 import { NuvionApiError, NuvionConnectionError, type Validation } from "./errors.js";
 import type { ListParams, Page } from "./types.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 /** Both environments issue keys that start with `nv_live_`, so the key cannot say which one it is for. */
 export const HOSTS = {
@@ -166,6 +166,11 @@ export class NuvionClient {
       if (!p?.has_next || typeof p.next_cursor !== "string" || p.next_cursor === "") return;
       q = { ...q, cursor: p.next_cursor };
     }
+  }
+
+  /** @internal The wait before retry `attempt`, with backoff and jitter. */
+  backoff(attempt: number): Promise<void> {
+    return this.#pause(attempt, null);
   }
 
   #pause(attempt: number, retryAfter: string | null): Promise<void> {

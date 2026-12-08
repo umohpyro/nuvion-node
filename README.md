@@ -1,15 +1,15 @@
 # Nuvion for Node.js and TypeScript
 
-> **Status: 0.1.0, built and not yet published to npm.** Every call below is unit tested and has been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion.
+> **Status: 0.2.0, on npm.** Every call below is unit tested and has been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion.
 
 Typed Node.js and TypeScript client for the Nuvion API. It covers the same API as the other Nuvion SDKs, with the conventions of TypeScript developers.
 
 ## Package
 
-- **Name:** `@umohpyro/nuvion` on npm (not published yet)
+- **Name:** [`@umohpyro/nuvion`](https://www.npmjs.com/package/@umohpyro/nuvion) on npm
 - **Runtime:** Node.js 20 or later. It is built on the platform `fetch` and `node:crypto`, so it has no runtime dependencies. Bun and Deno provide both and should work, but are not tested.
 - **Builds:** ESM and CommonJS, each with type declarations.
-- **Install (once published):** `npm install @umohpyro/nuvion`
+- **Install:** `npm install @umohpyro/nuvion`
 
 ## Use
 
@@ -43,15 +43,15 @@ for await (const inflow of nuvion.transfers.all({ type: "inflow", limit: 100 }))
 
 ### Sending money
 
-A transfer is sent once and never retried by the SDK. Its `unique_reference` is the only protection against paying twice: save it before you send, and if the answer is lost, look the transfer up by that reference before sending again.
+Send money with `transfers.send`. It pays at most once and finds out what happened when the answer is lost. Its `unique_reference` is what makes that safe: make one per payment, save it before you send, and never change it for the same payment.
 
 ```ts
-import { NuvionApiError, NuvionConnectionError } from "@umohpyro/nuvion";
+import { TransferOutcomeUnknownError } from "@umohpyro/nuvion";
 
 const reference = `refund-${orderId}`; // saved with the order before sending
 
 try {
-  const transfer = await nuvion.transfers.create({
+  const transfer = await nuvion.transfers.send({
     account_id: accountId,
     counterparty_id: counterpartyId,
     payment_detail_id: paymentDetailId,
@@ -61,15 +61,21 @@ try {
     narration: `Refund for order ${orderId}`,
     unique_reference: reference,
   });
-  console.log(transfer.id, transfer.status);
+  console.log(transfer.id, transfer.status); // it may be a transfer that already failed: check status
 } catch (e) {
-  const unknown = e instanceof NuvionConnectionError || (e instanceof NuvionApiError && e.isOutcomeUnknown);
-  if (!unknown && !(e instanceof NuvionApiError && e.isDuplicate)) throw e;
-  // Nuvion may have the transfer already: read it rather than sending a second one.
-  const { data } = await nuvion.transfers.list({ unique_reference: reference, limit: 1 });
-  console.log(data[0]?.status ?? "not created: safe to send again with the same reference");
+  if (!(e instanceof TransferOutcomeUnknownError)) throw e;
+  // Nuvion could not be reached. Try again later with the same reference, never a new one.
 }
 ```
+
+What `send` does:
+
+- **No answer, a timeout, a 429 or a 5xx:** it sends again with the same `unique_reference`, up to 3 times (`{ attempts }` changes that), with backoff. Nuvion refuses a second transfer with a reference it has seen, so a repeat cannot pay twice. In the sandbox, 4 sends of one reference at the same moment made exactly one transfer, every time.
+- **A 409 for that reference:** it returns the transfer that already has it, when its account, amount, currency and payment type match. If they do not, the reference was reused for a different payment and it throws `TransferReferenceConflictError`, with the existing transfer on `transfer`.
+- **Still no answer after the last try:** it looks the reference up and returns the transfer if Nuvion has it. Otherwise it throws `TransferOutcomeUnknownError`.
+- **Any other error,** such as insufficient funds, is thrown as Nuvion sent it.
+
+`transfers.create` is still there and sends exactly one request, with none of the above.
 
 ### Collecting money
 
@@ -186,7 +192,7 @@ These come from the [Nuvion docs](https://docs.nuvion.co) and from testing again
 3. **Amounts are integers** in the smallest currency unit. `10000` is 100.00 in a two-decimal currency. Never a float.
 4. **One response shape.** Responses carry `status`, `message` and `data`. List calls return records under `data.data` and cursors under `data.meta.pagination`, with `limit` from 1 to 100 (default 20).
 5. **One error shape.** An API error becomes a typed error holding the HTTP status, `type` (such as `error_transfer_insufficient_funds`), `message`, any `validations`, and the `x-request-id` response header, so a failed call can be traced with Nuvion.
-6. **Money never moves twice.** The SDK never retries a request that creates a transfer or funding session. Reads and rate limit responses may be retried with backoff. A transfer's `unique_reference` is the only idempotency control, and reusing one returns `409 error_duplicate_resource`. Creating counterparties is not deduplicated, so a retry would create a second one.
+6. **Money never moves twice.** A transfer's `unique_reference` is the only idempotency control: Nuvion makes at most one transfer per reference and answers a repeat with `409 error_duplicate_resource`. `transfers.send` relies on that to send again, with the same reference only, when an answer is lost, and reads the transfer back on a 409. Nothing else that creates money movement is retried, funding sessions included. Reads and rate limit responses may be retried with backoff. Creating counterparties is not deduplicated, so a retry would create a second one.
 7. **Child entities.** Pass `entity_id` to act for a direct child: in the query string for reads and in the body for writes.
 8. **Versions are optional.** Without an `X-API-Version` header, requests use the latest version (`2026-02-06` today). The SDK lets callers pin one.
 9. **Webhooks are verified on the raw body.** Nuvion signs `{timestamp}.{raw body}` with HMAC-SHA256, using the whole secret including its `nv_wsk_` prefix. The digest is lowercase hex in `x-nuvion-event-signature`, with no prefix, and the timestamp is the exact `x-nuvion-event-timestamp` string. Comparison is constant time, and old timestamps are rejected within a tolerance the caller can set. A valid signature proves the sender, not that the event is current, so the SDK also offers a helper to fetch the record before acting.

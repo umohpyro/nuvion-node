@@ -2,6 +2,13 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org).
 
+## 0.2.0 - 2026-12-08
+
+- `transfers.send`: sends a transfer at most once and finds out what happened when the answer is lost. On no answer, a timeout, a 429 or a 5xx it sends again with the same `unique_reference` (up to 3 times, with backoff); on a 409 it returns the transfer that already has that reference. Tested in the sandbox with an answer thrown away after Nuvion acted: one transfer, returned to the caller.
+- `TransferOutcomeUnknownError` when Nuvion could not be reached and the reference is not found, and `TransferReferenceConflictError` when a reference is reused for a different payment.
+- The README no longer says the package is unpublished.
+- Published from GitHub Actions with npm provenance.
+
 ## 0.1.0 - 2026-12-08
 
 First release.

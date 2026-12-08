@@ -1,4 +1,10 @@
 import { id, type NuvionClient } from "./client.js";
+import {
+  NuvionApiError,
+  NuvionConnectionError,
+  TransferOutcomeUnknownError,
+  TransferReferenceConflictError,
+} from "./errors.js";
 import type * as T from "./types.js";
 
 type Q = T.EntityScoped;
@@ -114,6 +120,60 @@ export class Transfers {
    */
   create(params: T.TransferCreateParams) {
     return this.c.request<T.Transfer>("POST", "/transfers", { body: params });
+  }
+  /**
+   * Sends money at most once, and finds out what happened when the answer is lost. Prefer it to `create`.
+   *
+   * - No answer, a timeout, a 429 or a 5xx: sends again with the same `unique_reference`, up to `attempts` times
+   *   with backoff. Nuvion refuses a second transfer with a reference it has seen, so this cannot pay twice.
+   * - A 409 for that reference: returns the transfer that already has it, if its account, amount, currency and
+   *   payment type match; otherwise throws `TransferReferenceConflictError`.
+   * - Still no answer after the last attempt: looks the reference up, returns the transfer if it exists, and
+   *   otherwise throws `TransferOutcomeUnknownError`.
+   * - Any other error (a 4xx refusal) is thrown as it came, and nothing was sent.
+   *
+   * The transfer it returns may be one that already failed: check `status`. Use a new `unique_reference` for each
+   * payment and save it before calling.
+   */
+  async send(params: T.TransferCreateParams, options: { attempts?: number } = {}): Promise<T.Transfer> {
+    const attempts = Math.max(1, Math.floor(options.attempts ?? 3));
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.create(params);
+      } catch (e) {
+        const unknown = e instanceof NuvionConnectionError || (e instanceof NuvionApiError && e.isOutcomeUnknown);
+        const duplicate = e instanceof NuvionApiError && e.isDuplicate;
+        if (!unknown && !duplicate) throw e;
+        if (unknown && attempt < attempts) {
+          await this.c.backoff(attempt);
+          continue;
+        }
+        let found: T.Transfer | undefined;
+        try {
+          found = await this.#byReference(params);
+        } catch (lookup) {
+          if (duplicate) throw e;
+          throw new TransferOutcomeUnknownError(params.unique_reference, { cause: lookup });
+        }
+        if (found) {
+          const same =
+            found.account_id === params.account_id &&
+            found.amount === params.amount &&
+            found.currency === params.currency &&
+            (found.payment_type ?? params.payment_type) === params.payment_type;
+          if (!same) throw new TransferReferenceConflictError(found);
+          return found;
+        }
+        if (duplicate) throw e;
+        throw new TransferOutcomeUnknownError(params.unique_reference, { cause: e });
+      }
+    }
+  }
+  async #byReference(params: T.TransferCreateParams): Promise<T.Transfer | undefined> {
+    const query: T.ListParams = { unique_reference: params.unique_reference, limit: 10 };
+    if (params.entity_id) query.entity_id = params.entity_id;
+    const page = await this.list(query);
+    return (page.data ?? []).find((t) => t.unique_reference === params.unique_reference && t.type !== "inflow");
   }
   /** Also takes the id of an inflow, such as the `id` in an `inflows.completed` webhook. */
   get(transferId: string, query: Q & { include_details?: boolean } = {}) {

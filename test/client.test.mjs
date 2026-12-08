@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { inspect } from "node:util";
-import { Nuvion, NuvionApiError, NuvionConnectionError } from "../dist/esm/index.js";
+import {
+  Nuvion,
+  NuvionApiError,
+  NuvionConnectionError,
+  TransferOutcomeUnknownError,
+  TransferReferenceConflictError,
+} from "../dist/esm/index.js";
 
 const KEY = "nv_live_sk_TESTKEY123";
 
@@ -68,7 +74,7 @@ test("a read sends the key, the version and entity_id in the query, and returns 
   assert.equal(c.url.searchParams.get("entity_id"), "ent_child");
   assert.equal(c.headers.Authorization, `Bearer ${KEY}`);
   assert.equal(c.headers["X-API-Version"], "2026-02-06");
-  assert.match(c.headers["User-Agent"], /^nuvion-node\/0\.1\.0$/);
+  assert.equal(c.headers["User-Agent"], `nuvion-node/${JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version}`);
   assert.equal(c.body, undefined);
 });
 
@@ -226,4 +232,81 @@ test("the CommonJS build loads with require()", () => {
   assert.equal(typeof cjs.Nuvion, "function");
   assert.equal(typeof cjs.verifyWebhook, "function");
   assert.throws(() => new cjs.Nuvion({ apiKey: KEY }), /environment is required/);
+});
+
+const SEND = {
+  account_id: "acc_1", counterparty_id: "cp_1", payment_detail_id: "pd_1", amount: 100, currency: "GBP",
+  payment_type: "book-transfer", narration: "rent", unique_reference: "order-42",
+};
+const SENT = { id: "tr_1", unique_reference: "order-42", account_id: "acc_1", amount: 100, currency: "GBP", payment_type: "book-transfer", type: "outflow", status: "pending" };
+const page = (...data) => ok({ data, meta: { pagination: { has_next: false } } });
+const err = (status, type = "x") => ({ status, body: { status: "error", type, message: "no" } });
+const posts = (f) => f.calls.filter((c) => c.method === "POST");
+
+test("send: a plain success sends once", async () => {
+  const f = fake(ok(SENT));
+  assert.deepEqual(await client(f).transfers.send(SEND), SENT);
+  assert.equal(f.calls.length, 1);
+});
+
+test("send: a lost answer is sent again with the same reference, and a 409 returns the transfer it made", async () => {
+  const f = fake(new TypeError("socket hang up"), err(409, "error_duplicate_resource"), page(SENT));
+  assert.deepEqual(await client(f).transfers.send(SEND), SENT);
+  assert.equal(posts(f).length, 2);
+  assert.ok(posts(f).every((c) => c.body.unique_reference === "order-42"));
+  assert.equal(f.calls[2].url.searchParams.get("unique_reference"), "order-42");
+});
+
+test("send: a 5xx then success sends twice and returns the transfer", async () => {
+  const f = fake(err(503), ok(SENT));
+  assert.deepEqual(await client(f).transfers.send(SEND), SENT);
+  assert.equal(posts(f).length, 2);
+});
+
+test("send: no answer on every attempt looks the reference up and returns what it finds", async () => {
+  const f = fake(err(500), err(502), err(504), page(SENT));
+  assert.deepEqual(await client(f).transfers.send(SEND), SENT);
+  assert.equal(posts(f).length, 3);
+});
+
+test("send: no answer and nothing found is TransferOutcomeUnknownError, never a new reference", async () => {
+  const f = fake(err(500), err(500), page());
+  await assert.rejects(client(f).transfers.send(SEND, { attempts: 2 }), (e) => {
+    assert.ok(e instanceof TransferOutcomeUnknownError);
+    assert.equal(e.uniqueReference, "order-42");
+    return true;
+  });
+  assert.equal(posts(f).length, 2);
+});
+
+test("send: a failed lookup after no answer is still TransferOutcomeUnknownError", async () => {
+  const f = fake(err(500), new TypeError("down"));
+  await assert.rejects(client(f, { maxReadRetries: 0 }).transfers.send(SEND, { attempts: 1 }), TransferOutcomeUnknownError);
+});
+
+test("send: a reference already used for a different payment is TransferReferenceConflictError", async () => {
+  const f = fake(err(409, "error_duplicate_resource"), page({ ...SENT, amount: 5000 }));
+  await assert.rejects(client(f).transfers.send(SEND), (e) => {
+    assert.ok(e instanceof TransferReferenceConflictError);
+    assert.equal(e.transfer.amount, 5000);
+    return true;
+  });
+  assert.equal(posts(f).length, 1);
+});
+
+test("send: a refusal is thrown as it came, sent once, with no lookup", async () => {
+  const f = fake(err(400, "error_transfer_insufficient_funds"));
+  await assert.rejects(client(f).transfers.send(SEND), (e) => e instanceof NuvionApiError && e.type === "error_transfer_insufficient_funds");
+  assert.equal(f.calls.length, 1);
+});
+
+test("send: a 409 whose transfer cannot be found is thrown as the 409", async () => {
+  const f = fake(err(409, "error_duplicate_resource"), page());
+  await assert.rejects(client(f).transfers.send(SEND), (e) => e instanceof NuvionApiError && e.isDuplicate);
+});
+
+test("send: the lookup ignores an inflow with the same reference and passes entity_id", async () => {
+  const f = fake(err(409), page({ ...SENT, type: "inflow" }));
+  await assert.rejects(client(f).transfers.send({ ...SEND, entity_id: "ent_9" }), (e) => e instanceof NuvionApiError && e.isDuplicate);
+  assert.equal(f.calls[1].url.searchParams.get("entity_id"), "ent_9");
 });

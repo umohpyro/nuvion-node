@@ -86,16 +86,18 @@ const session = await nuvion.fundingSessions.create({
   currency: "GBP",
   country_code: "GB",
   funding_type: "open-banking",
-  redirect_url: "https://shop.example/paid",
+  redirect_url: "https://shop.example/return",
   unique_reference: `order-${orderId}`,
   narration: `Order ${orderId}`,
 });
 console.log(session.checkout_url);    // send the customer here
 
 // Later, read it back rather than trusting the redirect.
-const { status } = await nuvion.fundingSessions.get(session.id); // awaiting_user, settled, failed, expired, ...
+const { status } = await nuvion.fundingSessions.get(session.id); // awaiting_user, processing, pending_settlement, settled, failed, expired, cancelled
 console.log(status);
 ```
+
+The customer comes back to `redirect_url` after paying, and also after pressing Cancel or a failed attempt, so the return page cannot assume the payment went through. Read the session with `fundingSessions.get` and act on its `status`: `settled` is paid, `processing` and `pending_settlement` are still on their way, and `awaiting_user`, `failed`, `expired` and `cancelled` are not paid.
 
 ### Child entities
 

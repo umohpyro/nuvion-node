@@ -258,6 +258,33 @@ export class BankCodes {
   }
 }
 
+/** Requests for information: what Nuvion needs before it can continue onboarding or a held payment. */
+export class Rfis {
+  constructor(private readonly c: NuvionClient) {}
+  get(rfiId: string, query: Q = {}) {
+    return this.c.request<T.Rfi>("GET", `/rfis/${id(rfiId)}`, { query });
+  }
+  /** Newest first. Filters: `status`, `resource_type`, `resource_id`, `group_id`. */
+  list(query: T.ListParams = {}) {
+    return this.c.list<T.Rfi>("/rfis", query);
+  }
+  all(query: T.ListParams = {}) {
+    return this.c.paginate<T.Rfi>("/rfis", query);
+  }
+  /** Answers an `open` request and moves it to `submitted`. Upload any files with `documents.upload` first. */
+  respond(rfiId: string, params: T.RfiRespondParams) {
+    return this.c.request<T.Rfi>("PATCH", `/rfis/${id(rfiId)}`, { body: params });
+  }
+}
+
+export class Documents {
+  constructor(private readonly c: NuvionClient) {}
+  /** The same file for the same entity and `key` returns the existing document. */
+  upload(params: T.DocumentUploadParams) {
+    return this.c.request<{ id?: string } & Record<string, unknown>>("POST", "/documents", { body: params });
+  }
+}
+
 /** Webhook endpoints (`/entity-webhooks`) and their delivery logs. To check an incoming event, use `verifyWebhook`. */
 export class Webhooks {
   constructor(private readonly c: NuvionClient) {}

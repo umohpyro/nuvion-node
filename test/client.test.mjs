@@ -310,3 +310,16 @@ test("send: the lookup ignores an inflow with the same reference and passes enti
   await assert.rejects(client(f).transfers.send({ ...SEND, entity_id: "ent_9" }), (e) => e instanceof NuvionApiError && e.isDuplicate);
   assert.equal(f.calls[1].url.searchParams.get("entity_id"), "ent_9");
 });
+
+test("requests for information and document upload call the right endpoints", async () => {
+  const f = fake(ok({}), ok({}), ok({}), ok({}));
+  const n = client(f);
+  await n.rfis.list({ status: "open" });
+  await n.rfis.get("rfi_1", { entity_id: "ent_1" });
+  await n.rfis.respond("rfi_1", { information: "x" });
+  await n.documents.upload({ key: "identity", file: "aGk=" });
+  assert.deepEqual(
+    f.calls.map((c) => `${c.method ?? c.init?.method} ${new URL(c.url).pathname}`),
+    ["GET /rfis", "GET /rfis/rfi_1", "PATCH /rfis/rfi_1", "POST /documents"],
+  );
+});

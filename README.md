@@ -147,18 +147,21 @@ With Express, read the body with `express.raw({ type: "application/json" })` and
 
 | Area | Methods |
 |---|---|
-| Accounts | `create`, `get`, `list`, `all`, `update`, `statements` |
+| Accounts | `create`, `get`, `list`, `all`, `update`, `delete`, `statements` |
 | Account details | `create`, `get`, `list` |
-| Counterparties | `create`, `get`, `list`, `all`, `update` |
+| Counterparties | `create`, `get`, `list`, `all`, `update`, `deactivate`, `paymentDetails`, `allPaymentDetails` |
 | Payment details | `create`, `get`, `update` |
 | FX quotes | `create`, `get` |
 | Transfers | `create` (bank, mobile money, stablecoin, book), `get`, `list`, `all` |
 | Funding sessions | `create`, `get`, `list`, `all`, `update` (Interac) |
-| Entities | `get`, `list`, `all`, `createIndividual`, `updateIndividual`, `createBusiness`, `updateBusiness` |
+| Entities | `get`, `list`, `all`, `createIndividual`, `updateIndividual`, `createBusiness`, `updateBusiness`, `onboardingProgress`, `submitForReview` |
 | Bank codes | `get(country)` |
+| Business categories | `list` |
+| Cards | `createDisposable`, `createVirtual`, `creationFee`, `list`, `all`, `get`, `transactions`, `allTransactions`, `freeze`, `unfreeze`, `reassign`, `delete` |
+| Card funding account (beta, sandbox only) | `create`, `update` |
 | Requests for information (`rfis`) | `get` `list` `all` `respond` |
 | KYC documents (`documents`) | `upload` |
-| Webhooks | `create`, `get`, `list`, `all`, `update`, `delete`, `logs`, `allLogs`, and `verifyWebhook`, `verifySignature`, `retrieveEventRecord` |
+| Webhooks | `create`, `get`, `list`, `all`, `update`, `delete`, `test`, `logs`, `allLogs`, and `verifyWebhook`, `verifySignature`, `retrieveEventRecord` |
 
 Notes from the sandbox:
 
@@ -168,7 +171,9 @@ Notes from the sandbox:
 - The account details list sends no `next_cursor`, so it has no `all()`. Ask for up to 100 with `limit`, or filter by `account_id`.
 - Creating a counterparty is not deduplicated by Nuvion, so it is sent once, like every write.
 
-**Later:** cards, payment intents and refunds, capital, business categories.
+**Later:** payment intents and refunds, capital.
+
+Creating a card debits a fee and Nuvion does not deduplicate it, so it is sent once. The card lists answer `{ cards, pagination }` and `{ payments, pagination }`, not the usual `data` and `meta`. In the sandbox, the second page of the card list comes back empty, so `all` asks for 100 cards a page: beyond 100, filter by `account_id`. After a failure, list the account's cards before you try again.
 
 ### Not yet tested
 

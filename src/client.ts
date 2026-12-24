@@ -1,5 +1,5 @@
 import { NuvionApiError, NuvionConnectionError, type Validation } from "./errors.js";
-import type { ListParams, Page } from "./types.js";
+import type { ListParams, Page, Pagination } from "./types.js";
 
 export const VERSION = "0.3.1";
 
@@ -160,8 +160,10 @@ export class NuvionClient {
     let q: ListParams = { ...query };
     for (;;) {
       const page = await this.list<T>(path, q);
-      yield* page.data ?? [];
-      const p = page.meta?.pagination;
+      // The card lists name their records `cards` and `payments`, with `pagination` beside them.
+      const other = page as Page<T> & { cards?: T[]; payments?: T[]; pagination?: Pagination };
+      yield* other.data ?? other.cards ?? other.payments ?? [];
+      const p = page.meta?.pagination ?? other.pagination;
       // has_next is the signal; a cursor alone is not.
       if (!p?.has_next || typeof p.next_cursor !== "string" || p.next_cursor === "") return;
       q = { ...q, cursor: p.next_cursor };

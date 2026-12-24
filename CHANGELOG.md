@@ -2,6 +2,12 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Zelle and Alipay payouts: the `wallet-transfer` payment type and payment method.
+- Requests for information: list, get and respond.
+- KYC document upload (`POST /documents`), which answering a document request needs.
+
 ## 0.2.0 - 2026-12-08
 
 - `transfers.send`: sends a transfer at most once and finds out what happened when the answer is lost. On no answer, a timeout, a 429 or a 5xx it sends again with the same `unique_reference` (up to 3 times, with backoff); on a 409 it returns the transfer that already has that reference. Tested in the sandbox with an answer thrown away after Nuvion acted: one transfer, returned to the caller.

@@ -160,8 +160,11 @@ export interface PaymentDetail extends More {
 }
 
 export interface PaymentDetailCreateParams extends EntityScoped, More {
-  /** `bank-transfer`, `momo-transfer`, `stablecoin-transfer` or `book-transfer`. */
+  /** `bank-transfer`, `momo-transfer`, `stablecoin-transfer`, `book-transfer` or `wallet-transfer` (Zelle, Alipay). */
   payment_method: string;
+  /** Zelle: an email address, or a phone number as `+1` and 10 digits. */
+  wallet_identifier?: string;
+  wallet_identifier_type?: "email" | "phone";
   currency: string;
   account_holder_name: string;
   counterparty_id: string;
@@ -195,7 +198,7 @@ export interface FxQuoteCreateParams extends EntityScoped {
   account_id?: string;
 }
 
-export type PaymentType = "bank-transfer" | "momo-transfer" | "stablecoin-transfer" | "book-transfer";
+export type PaymentType = "bank-transfer" | "momo-transfer" | "stablecoin-transfer" | "book-transfer" | "wallet-transfer";
 
 export interface Transfer extends More {
   id: string;
@@ -313,4 +316,43 @@ export interface WebhookEvent<D = Record<string, any>> {
   /** `<group>.<name>`, such as `inflows.completed`. */
   event: string;
   data: D;
+}
+
+export interface Rfi extends More {
+  id: string;
+  entity_id: string;
+  /** `information` or `document`. */
+  type: string;
+  /** `open`, `submitted`, `resolved`, `rejected`, `cancelled` or `expired`. */
+  status: string;
+  category: string;
+  description: string;
+  /** Fields a verification request expects in `response_fields`. */
+  request_fields?: ({ name: string; type: string; required: boolean; required_sides?: string[] } & More)[];
+  due_at: string | null;
+  resource_type: string;
+  resource_id: string;
+}
+
+/** Send an answer or `cannot_respond`, never both. */
+export interface RfiRespondParams extends EntityScoped {
+  information?: string;
+  response_fields?: Record<string, string | number | boolean>;
+  /** IDs from `documents.upload`, up to 10. */
+  document_ids?: string[];
+  cannot_respond?: {
+    reason: "information_unavailable" | "customer_unresponsive" | "transaction_cancelled" | "relationship_ended";
+    detail?: string;
+  };
+}
+
+export interface DocumentUploadParams extends EntityScoped, More {
+  /** Such as `identity` or `proof_of_address`; for a verification request, the field's `name`. */
+  key: string;
+  description?: string;
+  /** The file's bytes in base64. */
+  file: string;
+  file_back?: string;
+  meta?: { file_type?: string } & More;
+  link_to_identity?: { person_id: string };
 }

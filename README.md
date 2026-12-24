@@ -156,6 +156,8 @@ With Express, read the body with `express.raw({ type: "application/json" })` and
 | Funding sessions | `create`, `get`, `list`, `all`, `update` (Interac) |
 | Entities | `get`, `list`, `all`, `createIndividual`, `updateIndividual`, `createBusiness`, `updateBusiness` |
 | Bank codes | `get(country)` |
+| Requests for information (`rfis`) | `get` `list` `all` `respond` |
+| KYC documents (`documents`) | `upload` |
 | Webhooks | `create`, `get`, `list`, `all`, `update`, `delete`, `logs`, `allLogs`, and `verifyWebhook`, `verifySignature`, `retrieveEventRecord` |
 
 Notes from the sandbox:

@@ -312,12 +312,13 @@ test("send: the lookup ignores an inflow with the same reference and passes enti
 });
 
 test("requests for information and document upload call the right endpoints", async () => {
-  const f = fake(ok({}), ok({}), ok({}), ok({}));
+  const f = fake(ok({}), ok({}), ok({}), ok({ document: { id: "doc_1" } }));
   const n = client(f);
   await n.rfis.list({ status: "open" });
   await n.rfis.get("rfi_1", { entity_id: "ent_1" });
   await n.rfis.respond("rfi_1", { information: "x" });
-  await n.documents.upload({ key: "identity", file: "aGk=" });
+  const uploaded = await n.documents.upload({ key: "identity", file: "aGk=" });
+  assert.equal(uploaded.document.id, "doc_1");
   assert.deepEqual(
     f.calls.map((c) => `${c.method ?? c.init?.method} ${new URL(c.url).pathname}`),
     ["GET /rfis", "GET /rfis/rfi_1", "PATCH /rfis/rfi_1", "POST /documents"],

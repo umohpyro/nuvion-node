@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.3.2 - 2026-12-24
 
 - Fix: the parameters of `documents.upload`. `description` is required (Nuvion answers 422 without it) and `key` is optional.
 - Uploading a document and answering a request for information with it have now been run against the sandbox.

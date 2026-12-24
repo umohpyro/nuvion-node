@@ -36,4 +36,4 @@ jobs:
         run: |
           flags=""
           [ "${{ inputs.dry_run }}" = "true" ] && flags="--dry-run"
-          npm publish $flags
+          npm publish --tag backport-0.3 $flags

@@ -9,6 +9,9 @@ import type * as T from "./types.js";
 
 type Q = T.EntityScoped;
 
+/** A body only when there is something in it. */
+const optional = (params: object) => (Object.keys(params).length ? params : undefined);
+
 /** Accounts and their balances (`balance.available`, `balance.current`, in the smallest unit). */
 export class Accounts {
   constructor(private readonly c: NuvionClient) {}
@@ -32,6 +35,13 @@ export class Accounts {
   /** One month, or a range within one month. The next page's cursor is `pagination.next_cursor`. */
   statements(accountId: string, query: T.StatementParams = {}) {
     return this.c.request<T.Statement>("GET", `/accounts/${id(accountId)}/statements`, { query });
+  }
+  /**
+   * The balance must be zero first; Nuvion answers 500 otherwise. Cards on the account stay active. `entity_id` goes
+   * in the body: Nuvion ignores it in the query on a DELETE.
+   */
+  delete(accountId: string, params: Q = {}) {
+    return this.c.request<{ account: T.Account }>("DELETE", `/accounts/${id(accountId)}`, { body: optional(params) });
   }
 }
 
@@ -82,6 +92,22 @@ export class Counterparties {
   }
   update(counterpartyId: string, params: T.CounterpartyUpdateParams) {
     return this.c.request<T.Counterparty>("PATCH", `/counterparties/${id(counterpartyId)}`, { body: params });
+  }
+  /**
+   * Cannot be undone through the API. Nuvion still accepts transfers to an inactive counterparty, so check its
+   * `status` before you pay it.
+   */
+  deactivate(counterpartyId: string, params: Q = {}) {
+    return this.c.request<T.Counterparty>("POST", `/counterparties/${id(counterpartyId)}/deactivate`, {
+      body: optional(params),
+    });
+  }
+  /** Oldest first, 20 a page. Filters: `scheme`, `currency`, `country`, `account_number`. */
+  paymentDetails(counterpartyId: string, query: T.ListParams = {}) {
+    return this.c.list<T.PaymentDetail>(`/counterparties/${id(counterpartyId)}/payment-details`, query);
+  }
+  allPaymentDetails(counterpartyId: string, query: T.ListParams = {}) {
+    return this.c.paginate<T.PaymentDetail>(`/counterparties/${id(counterpartyId)}/payment-details`, query);
   }
 }
 
@@ -213,7 +239,7 @@ export class FundingSessions {
    */
   update(sessionId: string, params: Q & { meta?: { security_answer?: string } } = {}) {
     return this.c.request<T.FundingSession>("PATCH", `/funding-sessions/${id(sessionId)}`, {
-      body: Object.keys(params).length ? params : undefined,
+      body: optional(params),
     });
   }
 }
@@ -248,6 +274,16 @@ export class Entities {
   updateBusiness(entityId: string, params: Record<string, unknown>) {
     return this.c.request<Record<string, unknown>>("PATCH", `/business-entities/${id(entityId)}`, { body: params });
   }
+  /** What is still missing before an entity can be submitted for review. */
+  onboardingProgress(entityId: string) {
+    id(entityId);
+    return this.c.request<Record<string, unknown>>("GET", "/onboarding-progress", { query: { entity_id: entityId } });
+  }
+  /** Sends an `incomplete` entity for KYC or KYB review. */
+  submitForReview(entityId: string) {
+    id(entityId);
+    return this.c.request<{ entity: T.Entity }>("POST", "/onboarding-submissions", { body: { entity_id: entityId } });
+  }
 }
 
 export class BankCodes {
@@ -274,6 +310,83 @@ export class Rfis {
   /** Answers an `open` request and moves it to `submitted`. Upload any files with `documents.upload` first. */
   respond(rfiId: string, params: T.RfiRespondParams) {
     return this.c.request<T.Rfi>("PATCH", `/rfis/${id(rfiId)}`, { body: params });
+  }
+}
+
+export class Cards {
+  constructor(private readonly c: NuvionClient) {}
+  /**
+   * A single-use card. Each call debits a creation fee and is not idempotent: after a failure, `list` the account's
+   * cards before you try again.
+   */
+  createDisposable(params: T.CardCreateParams) {
+    return this.c.request<T.Card>("POST", "/disposable-cards", { body: params });
+  }
+  /** A reusable card. Fee and retry rules as for `createDisposable`. */
+  createVirtual(params: T.CardCreateParams) {
+    return this.c.request<T.Card>("POST", "/virtual-cards", { body: params });
+  }
+  /** The fee, in the smallest unit, to create a card from this account. */
+  creationFee(accountId: string, query: Q & { currency: string }) {
+    return this.c.request<{ fee: number; currency: string }>("GET", `/card-creation-fee/${id(accountId)}`, { query });
+  }
+  /** Newest first, under `cards` with `pagination`. Filter: `account_id`. */
+  list(query: T.ListParams = {}) {
+    return this.c.request<{ cards: T.Card[]; pagination: T.Pagination }>("GET", "/cards", { query });
+  }
+  // shortcut: Nuvion's later card pages come back empty, so ask for the most one page holds; more than 100 cards
+  // need a filter by `account_id` until that is fixed.
+  all(query: T.ListParams = {}) {
+    return this.c.paginate<T.Card>("/cards", { limit: 100, ...query });
+  }
+  /** The answer holds the card `number` and `cvv`: never log or store them. */
+  get(cardId: string, query: Q = {}) {
+    return this.c.request<T.Card>("GET", `/card-details/${id(cardId)}`, { query });
+  }
+  /** Under `payments` with `pagination`. */
+  transactions(cardId: string, query: T.ListParams = {}) {
+    return this.c.request<{ payments: T.CardTransaction[]; pagination: T.Pagination }>("GET", `/card-transactions/${id(cardId)}`, {
+      query,
+    });
+  }
+  allTransactions(cardId: string, query: T.ListParams = {}) {
+    return this.c.paginate<T.CardTransaction>(`/card-transactions/${id(cardId)}`, query);
+  }
+  freeze(cardId: string, params: Q = {}) {
+    return this.c.request<T.Card>("PATCH", `/card-details/${id(cardId)}/freeze`, { body: optional(params) });
+  }
+  unfreeze(cardId: string, params: Q = {}) {
+    return this.c.request<T.Card>("PATCH", `/card-details/${id(cardId)}/unfreeze`, { body: optional(params) });
+  }
+  /** Moves the card to another account of the same entity. */
+  reassign(cardId: string, params: Q & { account_id: string }) {
+    return this.c.request<T.Card>("PATCH", `/cards/${id(cardId)}/account`, { body: params });
+  }
+  /** Cannot be undone. */
+  delete(cardId: string, params: Q = {}) {
+    return this.c.request<unknown>("DELETE", `/card-details/${id(cardId)}`, { body: optional(params) });
+  }
+}
+
+/**
+ * The account that funds just-in-time card transactions. Beta, sandbox only, one per business. Read it with
+ * `accounts.get`.
+ */
+export class CardFundingAccount {
+  constructor(private readonly c: NuvionClient) {}
+  create(params: T.CardFundingAccountCreateParams) {
+    return this.c.request<{ account: T.Account }>("POST", "/card-funding-account", { body: params });
+  }
+  update(accountId: string, params: Partial<Omit<T.CardFundingAccountCreateParams, "currency">>) {
+    return this.c.request<{ account: T.Account }>("PATCH", `/card-funding-account/${id(accountId)}`, { body: params });
+  }
+}
+
+export class BusinessCategories {
+  constructor(private readonly c: NuvionClient) {}
+  /** Every category in one answer (about 80 KB), so cache it. Filters: `code`, `search`. */
+  list(query: { code?: string; search?: string } = {}) {
+    return this.c.request<T.BusinessCategory[]>("GET", "/business-categories", { query });
   }
 }
 
@@ -307,8 +420,12 @@ export class Webhooks {
   /** `entity_id` goes in the body: Nuvion ignores it in the query on a DELETE and uses the key's own entity. */
   delete(webhookId: string, params: Q = {}) {
     return this.c.request<unknown>("DELETE", `/entity-webhooks/${id(webhookId)}`, {
-      body: Object.keys(params).length ? params : undefined,
+      body: optional(params),
     });
+  }
+  /** One test delivery to an endpoint. Nuvion's answer is the delivery log. */
+  test(params: T.WebhookTestParams) {
+    return this.c.request<T.WebhookLog>("POST", "/webhook-tests", { body: params });
   }
   /** Delivery attempts, newest first. Filters: `entity_webhook_id`, `event_id`, `created_from`, `created_to`. */
   logs(query: T.ListParams = {}) {

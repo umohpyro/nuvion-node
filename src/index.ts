@@ -4,6 +4,9 @@ import {
   AccountDetailsResource,
   Accounts,
   BankCodes,
+  BusinessCategories,
+  CardFundingAccount,
+  Cards,
   Documents,
   Rfis,
   Counterparties,
@@ -29,6 +32,9 @@ export class Nuvion extends NuvionClient {
   readonly webhooks = new Webhooks(this);
   readonly rfis = new Rfis(this);
   readonly documents = new Documents(this);
+  readonly cards = new Cards(this);
+  readonly cardFundingAccount = new CardFundingAccount(this);
+  readonly businessCategories = new BusinessCategories(this);
 
   constructor(options: NuvionOptions) {
     super(options);

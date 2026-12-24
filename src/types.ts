@@ -380,3 +380,39 @@ export interface DocumentUploadParams extends EntityScoped, More {
   meta?: { file_type?: string } & More;
   link_to_identity?: { person_id: string };
 }
+
+export interface Card extends More {
+  id: string;
+}
+
+export interface CardTransaction extends More {
+  id: string;
+}
+
+export interface CardCreateParams extends EntityScoped, More {
+  account_id: string;
+  card_name: string;
+  cardholder: { first_name: string; last_name: string; email: string; phone_number?: string };
+  currency: string;
+  expiration_month?: string;
+  expiration_year?: string;
+}
+
+export interface CardFundingAccountCreateParams extends More {
+  name: string;
+  currency: string;
+  webhook_url: string;
+  balance_threshold?: number;
+  contact_email?: string;
+  default_decision?: "approve" | "decline";
+}
+
+export interface BusinessCategory extends More {
+  code: string;
+}
+
+export interface WebhookTestParams extends EntityScoped {
+  entity_webhook_id: string;
+  event_group: string;
+  event_name: string;
+}

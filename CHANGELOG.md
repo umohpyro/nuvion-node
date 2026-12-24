@@ -2,8 +2,10 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org).
 
-## Unreleased
+## 0.4.0 - 2026-12-24
 
+- Add cards, the card funding account (beta) and business categories.
+- Add `accounts.delete`, `counterparties.deactivate`, `counterparties.paymentDetails`, `entities.onboardingProgress`, `entities.submitForReview` and `webhooks.test`.
 - Fix: the parameters of `documents.upload`. `description` is required (Nuvion answers 422 without it) and `key` is optional.
 - Uploading a document and answering a request for information with it have now been run against the sandbox.
 

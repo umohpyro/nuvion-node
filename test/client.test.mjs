@@ -324,3 +324,65 @@ test("requests for information and document upload call the right endpoints", as
     ["GET /rfis", "GET /rfis/rfi_1", "PATCH /rfis/rfi_1", "POST /documents"],
   );
 });
+
+// method, path, query, body: what each call puts on the wire.
+const ENDPOINTS = [
+  [(n) => n.cards.createDisposable({ account_id: "a1", card_name: "T" }), "POST /disposable-cards", "", { account_id: "a1", card_name: "T" }],
+  [(n) => n.cards.createVirtual({ account_id: "a1", card_name: "T" }), "POST /virtual-cards", "", { account_id: "a1", card_name: "T" }],
+  [(n) => n.cards.creationFee("a1", { currency: "USD" }), "GET /card-creation-fee/a1", "?currency=USD"],
+  [(n) => n.cards.list({ account_id: "a1" }), "GET /cards", "?account_id=a1"],
+  [(n) => n.cards.get("c1", { entity_id: "e1" }), "GET /card-details/c1", "?entity_id=e1"],
+  [(n) => n.cards.transactions("c1"), "GET /card-transactions/c1", ""],
+  [(n) => n.cards.freeze("c1"), "PATCH /card-details/c1/freeze", ""],
+  [(n) => n.cards.unfreeze("c1", { entity_id: "e1" }), "PATCH /card-details/c1/unfreeze", "", { entity_id: "e1" }],
+  [(n) => n.cards.reassign("c1", { account_id: "a2" }), "PATCH /cards/c1/account", "", { account_id: "a2" }],
+  [(n) => n.cards.delete("c1", { entity_id: "e1" }), "DELETE /card-details/c1", "", { entity_id: "e1" }],
+  [(n) => n.cardFundingAccount.create({ name: "J", currency: "USD" }), "POST /card-funding-account", "", { name: "J", currency: "USD" }],
+  [(n) => n.cardFundingAccount.update("a1", { default_decision: "decline" }), "PATCH /card-funding-account/a1", "", { default_decision: "decline" }],
+  [(n) => n.accounts.delete("a1"), "DELETE /accounts/a1", ""],
+  [(n) => n.accounts.delete("a1", { entity_id: "e1" }), "DELETE /accounts/a1", "", { entity_id: "e1" }],
+  [(n) => n.counterparties.deactivate("p1", { entity_id: "e1" }), "POST /counterparties/p1/deactivate", "", { entity_id: "e1" }],
+  [(n) => n.counterparties.paymentDetails("p1", { currency: "GBP" }), "GET /counterparties/p1/payment-details", "?currency=GBP"],
+  [(n) => n.entities.onboardingProgress("e1"), "GET /onboarding-progress", "?entity_id=e1"],
+  [(n) => n.entities.submitForReview("e1"), "POST /onboarding-submissions", "", { entity_id: "e1" }],
+  [(n) => n.businessCategories.list({ search: "farm" }), "GET /business-categories", "?search=farm"],
+  [(n) => n.webhooks.test({ entity_webhook_id: "w1", event_group: "inflows", event_name: "completed" }), "POST /webhook-tests", "", { entity_webhook_id: "w1", event_group: "inflows", event_name: "completed" }],
+];
+
+test("cards, onboarding and the other endpoints send what Nuvion expects", async () => {
+  for (const [call, line, query, body] of ENDPOINTS) {
+    const f = fake();
+    await call(client(f));
+    const [sent] = f.calls;
+    assert.equal(`${sent.method} ${sent.url.pathname}`, line);
+    assert.equal(sent.url.search, query, line);
+    assert.deepEqual(sent.body, body, line);
+  }
+});
+
+test("a card is never created twice by a retry, and card and entity ids are required", async () => {
+  const f = fake({ status: 503, body: {} });
+  await assert.rejects(client(f).cards.createVirtual({ account_id: "a1" }));
+  assert.equal(f.calls.length, 1);
+  assert.throws(() => client(f).cards.freeze(""), /id is required/);
+  assert.throws(() => client(f).entities.submitForReview(""), /id is required/);
+});
+
+test("card lists name their records `cards` and `payments`, and all() still walks them", async () => {
+  for (const [key, all] of [["cards", (n) => n.cards.all()], ["payments", (n) => n.cards.allTransactions("c1")]]) {
+    const f = fake(
+      ok({ [key]: [{ id: "a" }], pagination: { has_next: true, next_cursor: "n2" } }),
+      ok({ [key]: [{ id: "b" }], pagination: { has_next: false, next_cursor: null } }),
+    );
+    const got = [];
+    for await (const r of all(client(f))) got.push(r.id);
+    assert.deepEqual(got, ["a", "b"], key);
+    assert.equal(f.calls[1].url.searchParams.get("cursor"), "n2");
+  }
+});
+
+test("cards.all asks for 100 a page, because Nuvion's later card pages come back empty", async () => {
+  const f = fake(ok({ cards: [], pagination: { has_next: false } }));
+  for await (const _ of client(f).cards.all({ account_id: "a1" }));
+  assert.equal(f.calls[0].url.searchParams.get("limit"), "100");
+});

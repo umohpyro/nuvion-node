@@ -1,6 +1,6 @@
 # Nuvion for Node.js and TypeScript
 
-> **Status: 0.3.1, on npm.** Every call below is unit tested and has been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion. A request for information has been answered with an uploaded document; answering with `response_fields` or `cannot_respond` has not been run.
+> **Status: 0.4.0, on npm.** Every call below is unit tested; the calls up to 0.3 have been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion. A request for information has been answered with an uploaded document; answering with `response_fields` or `cannot_respond` has not been run. New in 0.4.0 and not yet run: creating or updating a card funding account, and a submission for review that succeeds.
 
 Typed Node.js and TypeScript client for the Nuvion API. It covers the same API as the other Nuvion SDKs, with the conventions of TypeScript developers.
 

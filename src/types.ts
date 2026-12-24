@@ -371,8 +371,9 @@ export interface RfiRespondParams extends EntityScoped {
 
 export interface DocumentUploadParams extends EntityScoped, More {
   /** Such as `identity` or `proof_of_address`; for a verification request, the field's `name`. */
-  key: string;
-  description?: string;
+  key?: string;
+  /** 1 to 500 characters. */
+  description: string;
   /** The file's bytes in base64. */
   file: string;
   file_back?: string;

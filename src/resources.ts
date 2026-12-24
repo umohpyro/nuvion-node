@@ -279,9 +279,9 @@ export class Rfis {
 
 export class Documents {
   constructor(private readonly c: NuvionClient) {}
-  /** The same file for the same entity and `key` returns the existing document. */
+  /** The same file for the same entity and `key` returns the existing document. Its id is `document.id`. */
   upload(params: T.DocumentUploadParams) {
-    return this.c.request<{ id?: string } & Record<string, unknown>>("POST", "/documents", { body: params });
+    return this.c.request<T.DocumentUpload>("POST", "/documents", { body: params });
   }
 }
 

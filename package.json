@@ -43,7 +43,7 @@
   },
   "scripts": {
     "build": "node scripts/clean.mjs && tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/cjs-package.mjs",
-    "test": "npm run build && node --test",
+    "test": "npm run build && tsc --noEmit --strict --target es2022 --module nodenext --skipLibCheck test/types.ts && node --test",
     "smoke": "node scripts/smoke.mjs",
     "readme": "node scripts/readme-examples.mjs",
     "prepublishOnly": "npm test"

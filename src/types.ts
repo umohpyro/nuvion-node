@@ -318,6 +318,29 @@ export interface WebhookEvent<D = Record<string, any>> {
   data: D;
 }
 
+/** A stored KYC document. */
+export interface KycDocument extends More {
+  id: string;
+  entity_id: string;
+  /** Absent when none was sent. */
+  key?: string;
+  description: string;
+  /** Links to the stored file; `back` only when `file_back` was sent. */
+  urls: { main: string; back?: string };
+  /** What you sent, with `uploaded_at` and `verification_status` (always `pending`: it does not track review). */
+  meta: { uploaded_at: number; verification_status: string } & More;
+  created: number;
+  updated: number;
+}
+
+/** The answer to a document upload. */
+export interface DocumentUpload extends More {
+  document: KycDocument;
+  entity_verification_impact: { entity_id: string } & More;
+  /** Only when the upload linked an identity document to a person. */
+  identity_link_result?: { person_id: string; verification_updated: boolean; previous_document_id?: string };
+}
+
 export interface Rfi extends More {
   id: string;
   entity_id: string;

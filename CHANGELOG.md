@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Fix: the parameters of `documents.upload`. `description` is required (Nuvion answers 422 without it) and `key` is optional.
+- Uploading a document and answering a request for information with it have now been run against the sandbox.
+
 ## 0.3.1 - 2026-12-24
 
 - Fix: the type of `documents.upload`. The answer holds the file under `document`, so its id is `document.id`. The old type offered a top-level `id`, which the answer does not have.

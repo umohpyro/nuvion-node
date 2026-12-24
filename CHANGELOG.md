@@ -2,6 +2,10 @@
 
 All notable changes are listed here. The project follows [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Fix: the type of `documents.upload`. The answer holds the file under `document`, so its id is `document.id`. The old type offered a top-level `id`, which the answer does not have.
+
 ## 0.3.0 - 2026-12-24
 
 - Zelle and Alipay payouts: the `wallet-transfer` payment type and payment method.

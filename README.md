@@ -1,6 +1,6 @@
 # Nuvion for Node.js and TypeScript
 
-> **Status: 0.3.0, on npm.** Every call below is unit tested and has been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion. Also not yet run: getting and answering a request for information, and the document upload.
+> **Status: 0.3.1, on npm.** Every call below is unit tested and has been run against the Nuvion sandbox, except the Interac funding session and the production environment (see [Not yet tested](#not-yet-tested)). It is an **unofficial** project and is not endorsed by Nuvion. Also not yet run: getting and answering a request for information, and the document upload.
 
 Typed Node.js and TypeScript client for the Nuvion API. It covers the same API as the other Nuvion SDKs, with the conventions of TypeScript developers.
 

@@ -1,7 +1,7 @@
 import { NuvionApiError, NuvionConnectionError, type Validation } from "./errors.js";
 import type { ListParams, Page } from "./types.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 /** Both environments issue keys that start with `nv_live_`, so the key cannot say which one it is for. */
 export const HOSTS = {

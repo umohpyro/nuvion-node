@@ -215,9 +215,9 @@ In this SDK, rule 6 is applied to every write: the SDK retries only reads, inclu
 | SDK | Language | Package |
 |---|---|---|
 | [`nuvion-php`](https://github.com/umohpyro/nuvion-php) | PHP | [`umohpyro/nuvion`](https://packagist.org/packages/umohpyro/nuvion) on Packagist: `composer require umohpyro/nuvion` |
-| [`nuvion-python`](https://github.com/umohpyro/nuvion-python) | Python (sync and async) | [`umohpyro-nuvion`](https://pypi.org/project/umohpyro-nuvion/) on PyPI: `pip install umohpyro-nuvion` |
+| [`nuvion-python`](https://github.com/umohpyro/nuvion-python) | Python (sync and async) | [`umohpyro-nuvion`](https://pypi.org/project/umohpyro-nuvion/) on PyPI: `pip install umohpyro-nuvion`, with a [live example](https://nuvion-python.umoh.name.ng) |
 | [`nuvion-go`](https://github.com/umohpyro/nuvion-go) | Go | [`nuvion-go`](https://pkg.go.dev/github.com/umohpyro/nuvion-go): `go get github.com/umohpyro/nuvion-go`, with a [live example](https://nuvion-go.umoh.name.ng) |
-| [`nuvion-rust`](https://github.com/umohpyro/nuvion-rust) | Rust | [`nuvion-unofficial`](https://crates.io/crates/nuvion-unofficial) on crates.io: `cargo add nuvion-unofficial` |
+| [`nuvion-rust`](https://github.com/umohpyro/nuvion-rust) | Rust | [`nuvion-unofficial`](https://crates.io/crates/nuvion-unofficial) on crates.io: `cargo add nuvion-unofficial`, with a [live example](https://nuvion-rust.umoh.name.ng) |
 
 Also: the [corridor tester](https://corridors.umoh.name.ng), which runs each rail in the sandbox and shows every request and response, and the [Nuvion documentation](https://docs.nuvion.co).
 
